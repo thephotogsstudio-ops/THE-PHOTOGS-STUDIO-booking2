@@ -681,7 +681,31 @@
                 <label>📝 備註 / Notes：</label>
                 <textarea id="notes" rows="3" placeholder="有任何特殊需求請告訴我們..."></textarea>
             </div>
-            
+
+            <div class="form-group">
+                <label>🎟️ 優惠碼（選填）：</label>
+                <div style="display: flex; gap: 10px;">
+                    <input type="text" id="promoCode" placeholder="有優惠碼請在這裡輸入" style="text-transform: uppercase; flex: 1;" oninput="onPromoInput()">
+                    <button type="button" onclick="applyPromo()" style="padding: 12px 20px; background: #BF5931; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; white-space: nowrap;">套用</button>
+                </div>
+                <div id="promoMsg" style="margin-top: 8px; font-size: 14px; font-weight: bold;"></div>
+                <small style="color: #999; margin-top: 5px; display: block;">優惠將於現場結帳時折抵，訂金金額不變</small>
+            </div>
+
+            <div class="form-group">
+                <label>📣 從哪裡知道我們？（選填）：</label>
+                <select id="source">
+                    <option value="">請選擇</option>
+                    <option value="Instagram">Instagram</option>
+                    <option value="Threads">Threads</option>
+                    <option value="Google 搜尋／地圖">Google 搜尋／地圖</option>
+                    <option value="朋友介紹">朋友介紹</option>
+                    <option value="網紅／創作者推薦">網紅／創作者推薦</option>
+                    <option value="路過看到">路過看到</option>
+                    <option value="其他">其他</option>
+                </select>
+            </div>
+
             <div class="price-summary" id="priceSummary">
                 <div class="price-row">
                     <span>方案費用：</span>
@@ -690,6 +714,10 @@
                 <div class="price-row">
                     <span>加購費用：</span>
                     <span id="addonPrice">$0</span>
+                </div>
+                <div class="price-row" id="discountRow" style="display: none; color: #2E7D32; font-weight: bold;">
+                    <span id="discountLabel">優惠折抵：</span>
+                    <span id="discountPrice">−$0</span>
                 </div>
                 <div class="price-row total">
                     <span>總計 Total：</span>
@@ -767,6 +795,9 @@
         };
         let selectedTimeSlot = '';
         let bookings = [];
+        let promoCodes = [];        // 從「優惠碼」分頁載入的有效優惠碼
+        let promoLoaded = false;
+        let appliedPromo = null;    // 已套用的優惠碼 { code, amount }
         
         const packagePrices = {
             'A': { price: 1500, name: '方案A (1-2人, 20分鐘)' },
@@ -885,11 +916,71 @@
                 addonTotal += addon.price * addon.qty;
             });
             
-            const total = packageTotal + addonTotal;
-            
+            const discount = getDiscount(packageTotal + addonTotal);
+            const total = packageTotal + addonTotal - discount;
+
             document.getElementById('packagePrice').textContent = '$' + packageTotal.toLocaleString();
             document.getElementById('addonPrice').textContent = '$' + addonTotal.toLocaleString();
             document.getElementById('totalPrice').textContent = '$' + total.toLocaleString();
+
+            const discountRow = document.getElementById('discountRow');
+            if (appliedPromo) {
+                discountRow.style.display = 'flex';
+                document.getElementById('discountLabel').textContent = `優惠折抵（${appliedPromo.code}）：`;
+                document.getElementById('discountPrice').textContent = '−$' + discount.toLocaleString();
+            } else {
+                discountRow.style.display = 'none';
+            }
+        }
+
+        // ===== 優惠碼 =====
+        function getDiscount(subtotal) {
+            if (!appliedPromo) return 0;
+            return Math.min(appliedPromo.amount, subtotal);
+        }
+
+        function applyPromo() {
+            const input = document.getElementById('promoCode');
+            const msg = document.getElementById('promoMsg');
+            const code = input.value.trim().toUpperCase();
+            input.value = code;
+
+            if (!code) {
+                appliedPromo = null;
+                msg.innerHTML = '';
+                updatePrice();
+                return true;
+            }
+
+            if (!promoLoaded) {
+                msg.innerHTML = '<span style="color: #999;">⏳ 優惠碼資料載入中，請稍候幾秒再按一次套用</span>';
+                return false;
+            }
+
+            const match = promoCodes.find(p => p.code === code);
+            if (match) {
+                appliedPromo = { code: match.code, amount: match.amount };
+                msg.innerHTML = `<span style="color: #2E7D32;">✅ 已套用 ${match.code}：現場折抵 NT$${match.amount.toLocaleString()}</span>`;
+                updatePrice();
+                return true;
+            }
+
+            appliedPromo = null;
+            msg.innerHTML = '<span style="color: #D32F2F;">❌ 優惠碼無效或已過期</span>';
+            updatePrice();
+            return false;
+        }
+
+        function onPromoInput() {
+            // 客人修改了優惠碼，就要重新按套用
+            if (appliedPromo) {
+                appliedPromo = null;
+                updatePrice();
+            }
+            const code = document.getElementById('promoCode').value.trim();
+            document.getElementById('promoMsg').innerHTML = code
+                ? '<span style="color: #999;">請按「套用」確認優惠碼</span>'
+                : '';
         }
         
         function loadTimeSlots() {
@@ -1011,7 +1102,9 @@
             const email = document.getElementById('customerEmail').value.trim();
             const date = document.getElementById('bookingDate').value;
             const notes = document.getElementById('notes').value.trim();
-            
+            const promoCode = document.getElementById('promoCode').value.trim().toUpperCase();
+            const source = document.getElementById('source').value;
+
             if (!selectedStore) { alert('❌ 請選擇分店'); return; }
             
             const totalQty = quantities.A + quantities.B;
@@ -1032,6 +1125,14 @@
 
             if (!selectedTimeSlot) { alert('❌ 請選擇時段'); return; }
             if (!name || !phone) { alert('❌ 請填寫姓名和電話'); return; }
+
+            // 有填優惠碼但還沒成功套用：自動套用一次，無效就擋下
+            if (promoCode && (!appliedPromo || appliedPromo.code !== promoCode)) {
+                if (!applyPromo()) {
+                    alert('❌ 優惠碼無效或已過期\n\n請確認優惠碼，或清除後再送出預約');
+                    return;
+                }
+            }
             
             const hasConflict = selectedTimeSlot.slots.some(slot => {
                 return bookings.some(b =>
@@ -1060,8 +1161,9 @@
             });
             
             const packageTotal = quantities.A * 1500 + quantities.B * 2000;
-            const total = packageTotal + addonTotal;
-            
+            const discount = getDiscount(packageTotal + addonTotal);
+            const total = packageTotal + addonTotal - discount;
+
             const booking = {
                 id: Date.now(),
                 store: selectedStore,
@@ -1072,6 +1174,9 @@
                 timeSlot: selectedTimeSlot.display,
                 slots: selectedTimeSlot.slots,
                 name: name, phone: phone, email: email, notes: notes,
+                promoCode: appliedPromo ? appliedPromo.code : '',
+                discount: discount,
+                source: source,
                 addons: selectedAddons,
                 addonTotal: addonTotal,
                 total: total,
@@ -1117,7 +1222,7 @@
 ⏰ 時段：${booking.timeSlot}
 
 👤 ${booking.name}
-📱 ${booking.phone}${addonText}
+📱 ${booking.phone}${addonText}${booking.promoCode ? '\n\n🎟️ 優惠碼：' + booking.promoCode + '（現場折抵 NT$ ' + booking.discount.toLocaleString() + '）' : ''}
 
 💰 總金額：NT$ ${booking.total.toLocaleString()}
 💵 訂金：NT$ 500
@@ -1143,7 +1248,11 @@
             document.getElementById('customerPhone').value = '';
             document.getElementById('customerEmail').value = '';
             document.getElementById('notes').value = '';
-            
+            document.getElementById('promoCode').value = '';
+            document.getElementById('promoMsg').innerHTML = '';
+            appliedPromo = null;
+            document.getElementById('source').value = '';
+
             document.querySelectorAll('.time-slot').forEach(el => el.classList.remove('selected'));
             updatePackageInfo();
             updatePrice();
@@ -1321,7 +1430,10 @@
                     last5Digits: booking.last5Digits,
                     status: booking.status,
                     paymentDeadline: booking.paymentDeadline.toLocaleString('zh-TW'),
-                    notes: booking.notes
+                    notes: booking.notes,
+                    promoCode: booking.promoCode,
+                    discount: booking.discount,
+                    source: booking.source
                 };
                 
                 await fetch(GOOGLE_SCRIPT_URL, {
@@ -1343,7 +1455,15 @@
             try {
                 const response = await fetch(GOOGLE_SCRIPT_URL);
                 const result = await response.json();
-                
+
+                if (result.success) {
+                    promoCodes = (result.promoCodes || []).map(p => ({
+                        code: String(p.code).trim().toUpperCase(),
+                        amount: parseInt(p.amount) || 0
+                    }));
+                    promoLoaded = true;
+                }
+
                 if (result.success && result.bookings) {
                     bookings = result.bookings
                         .filter(b => b.id)
